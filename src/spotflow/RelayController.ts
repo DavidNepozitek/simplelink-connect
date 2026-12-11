@@ -1,6 +1,7 @@
+import { Platform } from 'react-native';
 import { RelaySession, type AttachmentState, type BleLink, type RelayAttachmentView, type SpotflowGateway } from '@spotflow/react-native-ble-gateway';
 
-export type RelayStatus = 'starting' | 'pairing' | 'relaying' | 'buffering' | 'ingest-key' | 'auth' | 'auth-failed' | 'failed';
+export type RelayStatus = 'starting' | 'pairing' | 'pairing-required' | 'relaying' | 'buffering' | 'ingest-key' | 'auth' | 'auth-failed' | 'failed';
 
 export function isRetryableStatus(status: RelayStatus | undefined): boolean {
   return status === 'failed' || status === 'ingest-key' || status === 'auth-failed';
@@ -31,7 +32,7 @@ interface Connection {
   link?: MtuLink;
   attempt?: object;
   status?: RelayStatus;
-  credentialError?: 'ingest-key' | 'auth-failed';
+  credentialError?: 'ingest-key' | 'auth-failed' | 'pairing-required';
   attachment?: RelayAttachmentView;
   session?: RelaySession;
   unsubscribePhase?: () => void;
@@ -155,7 +156,7 @@ export class RelayController {
   async refreshCloudStatus() {
     const gateway = this.gateway;
     if (!gateway) return;
-    // A snapshot can complete after a disconnect/reconnect at the same address.
+    // A snapshot can complete after a disconnect/reconnect of the same peripheral.
     const readyAttachments = new Map<string, RelayAttachmentView>();
     for (const [key, { attachment }] of this.connections) {
       if (attachment?.state.type === 'ready') readyAttachments.set(key, attachment);
@@ -165,7 +166,7 @@ export class RelayController {
       const report = await gateway.diagnosticsSnapshot();
       if (this.gateway !== gateway) return;
       for (const device of report.devices) {
-        const key = device.address.toUpperCase();
+        const key = device.peripheralId.toUpperCase();
         const connection = this.connections.get(key);
         const attachment = readyAttachments.get(key);
         if (!connection || !attachment || connection.attachment !== attachment) continue;
@@ -269,6 +270,8 @@ export class RelayController {
         connection.attachment = undefined;
         if (error === 'DEVICE_INGEST_KEY') connection.credentialError = 'ingest-key';
         if (error === 'AUTH_REJECTED') connection.credentialError = 'auth-failed';
+        // iOS asks to pair again only on a new connection, which starts afresh.
+        if (error === 'PAIRING_REQUIRED' && Platform.OS === 'ios') connection.credentialError = 'pairing-required';
         this.publish(connection, state.result.reason === 'FAILED' ? connection.credentialError ?? 'failed' : undefined);
       }
     };

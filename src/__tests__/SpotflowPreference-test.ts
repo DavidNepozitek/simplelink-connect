@@ -8,7 +8,7 @@ jest.mock('react-native', () => ({
   Platform: { OS: 'android' },
 }));
 jest.mock('@react-native-async-storage/async-storage', () => ({ getItem: jest.fn(), setItem: jest.fn() }));
-jest.mock('@spotflow/react-native-ble-gateway', () => ({ createGateway: jest.fn() }));
+jest.mock('@spotflow/react-native-ble-gateway', () => ({ createGateway: jest.fn(), isSupported: true }));
 jest.mock('@spotflow/react-native-ble-gateway-ble-manager', () => ({}));
 jest.mock('react-native-ble-manager', () => ({
   onDisconnectPeripheral: () => ({ remove() {} }),

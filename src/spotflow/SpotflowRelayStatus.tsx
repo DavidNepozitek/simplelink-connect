@@ -10,6 +10,10 @@ import { isRetryableStatus, type RelayStatus } from './RelayController';
 const statusText: Record<RelayStatus, { label: string; detail?: string }> = {
   starting: { label: 'Starting' },
   pairing: { label: 'Waiting for pairing', detail: 'Tap Pair and accept the Android pairing prompt.' },
+  'pairing-required': {
+    label: 'Pairing required',
+    detail: 'Disconnect, connect again and accept the pairing request. If iOS doesn’t ask, forget the device in Settings › Bluetooth first.',
+  },
   relaying: { label: 'Relaying' },
   buffering: { label: 'Buffering', detail: 'Waiting for the cloud connection.' },
   'ingest-key': { label: 'Invalid ingest key', detail: 'Could not read a valid ingest key from the device.' },

@@ -145,7 +145,8 @@ const BleDevice: React.FC<BleDeviceProps> = ({ peripheralId, ...props }) => {
         delete connectionTimeouts[id];
 
         console.log(`Connection failed for ${id}:`, error);
-        reject(error instanceof Error ? error : new Error('Connection error'));
+        // Keep the code and domain of a CoreBluetooth error, e.g. a lost pairing.
+        reject(error instanceof Error ? error : Object.assign(new Error('Connection error'), typeof error === 'object' ? error : undefined));
       }
     });
 
@@ -208,6 +209,25 @@ const BleDevice: React.FC<BleDeviceProps> = ({ peripheralId, ...props }) => {
       })
       .catch(e => {
         console.warn('Connection attempt failed (handled):', e.message || e);
+        // iOS: the device was reset and no longer accepts this phone's pairing. Retrying cannot help.
+        if (e?.domain === 'CBErrorDomain' && e?.code === 14 && connectTimeout.current) {
+          clearTimeout(connectTimeout.current);
+          connectTimeout.current = null;
+          Alert.alert(
+            'Pairing Lost',
+            'The device no longer recognizes this iPhone, probably because it was reset. In Settings › Bluetooth, tap ⓘ next to the device, choose Forget This Device, then connect again.',
+            [{
+              text: 'OK',
+              style: 'cancel',
+              onPress: () => {
+                reconnectionFailed.current = true;
+                disconnectSubscription.current?.remove();
+                navigation.navigate('Scanner');
+              },
+            }]
+          );
+          return;
+        }
         // Don't clear timeout - let it fire to show alert if reconnection keeps failing
         console.log('[CONNECT] Connection failed, keeping timeout active');
       });

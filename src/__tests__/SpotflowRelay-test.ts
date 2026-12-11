@@ -1,4 +1,5 @@
 import type { AttachmentEnd, AttachmentState, BleLink, DeviceError, SpotflowGateway } from '@spotflow/react-native-ble-gateway';
+import { Platform } from 'react-native';
 import { RelayController } from '../spotflow/RelayController';
 
 const ID = 'AA:BB:CC:DD:EE:FF';
@@ -15,7 +16,7 @@ function fakeAttachment() {
     if (next.type === 'ended') finish(next.result);
   };
   return {
-    address: ID,
+    peripheralId: ID,
     get state() { return state; },
     update, ended,
     detach: jest.fn(() => update({ type: 'ended', result: { reason: 'DETACHED' } })),
@@ -34,7 +35,7 @@ function setup() {
   const gateway = {
     attach, shutdown,
     diagnosticsSnapshot: jest.fn(async () => ({
-      devices: [{ address: ID, cloudConnected, cloudError }],
+      devices: [{ peripheralId: ID, cloudConnected, cloudError }],
     })) as jest.Mock,
   };
   const deps = {
@@ -45,8 +46,8 @@ function setup() {
     })),
     isBonded: jest.fn(async () => true),
     requestMtu: jest.fn(async (_id: string, _mtu: number) => 247),
-    createLink: jest.fn((address: string, mtu: number) => ({
-      address, maxWritePayloadBytes: mtu - 3, setMtu: jest.fn(),
+    createLink: jest.fn((peripheralId: string, mtu: number) => ({
+      peripheralId, maxWritePayloadBytes: mtu - 3, setMtu: jest.fn(),
       read: jest.fn(), writeWithoutResponse: jest.fn(), onDisconnect: jest.fn(),
       enableNotifications: jest.fn(), disableNotifications: jest.fn(),
     })),
@@ -320,6 +321,39 @@ test.each([
   await flush();
   expect(gateway.attach).toHaveBeenCalledTimes(2);
   expect(deps.createLink).toHaveBeenCalledTimes(1);
+});
+
+test('iOS waits for a new connection after a pairing was declined or lost', async () => {
+  const { relay, gateway } = setup();
+  relay.setRunning(true);
+  relay.beginDiscovery(ID)(true);
+  await flush();
+  const attachment = await gateway.attach.mock.results[0].value;
+  attachment.update({ type: 'ended', result: { reason: 'FAILED', error: { kind: 'PAIRING_REQUIRED', message: '' } } });
+  expect(relay.status(ID)).toBe('pairing-required');
+  relay.retry(ID);
+  relay.beginDiscovery(ID)(true);
+  relay.setRunning(false);
+  relay.setRunning(true);
+  await flush();
+  expect(relay.status(ID)).toBe('pairing-required');
+  expect(gateway.attach).toHaveBeenCalledTimes(1);
+
+  relay.disconnect(ID);
+  relay.beginDiscovery(ID)(true);
+  await flush();
+  expect(gateway.attach).toHaveBeenCalledTimes(2);
+});
+
+test('Android reports a pairing the device requires as a plain failure', async () => {
+  jest.replaceProperty(Platform, 'OS', 'android');
+  const { relay, gateway } = setup();
+  relay.setRunning(true);
+  relay.beginDiscovery(ID)(true);
+  await flush();
+  const attachment = await gateway.attach.mock.results[0].value;
+  attachment.update({ type: 'ended', result: { reason: 'FAILED', error: { kind: 'PAIRING_REQUIRED', message: '' } } });
+  expect(relay.status(ID)).toBe('failed');
 });
 
 test('a late discovery cannot restore a service missing from the newer discovery', async () => {

@@ -2,7 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { AppState, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import BleManager from 'react-native-ble-manager';
-import { createGateway } from '@spotflow/react-native-ble-gateway';
+import { createGateway, isSupported } from '@spotflow/react-native-ble-gateway';
 import { bleManagerLink } from '@spotflow/react-native-ble-gateway-ble-manager';
 import { RelayController } from '../spotflow/RelayController';
 
@@ -22,11 +22,16 @@ interface SpotflowContextValue {
 const SpotflowContext = createContext<SpotflowContextValue | undefined>(undefined);
 
 export function SpotflowProvider({ children }: React.PropsWithChildren) {
-  const supported = Platform.OS === 'android';
+  const supported = isSupported;
   const [controller] = useState(() => new RelayController({
     createGateway: () => createGateway({ ingestKeySource: 'device', otaEnabled: false }),
-    isBonded: async id => (await BleManager.getBondedPeripherals()).some(p => p.id.toUpperCase() === id.toUpperCase()),
-    requestMtu: (id, mtu) => BleManager.requestMTU(id, mtu),
+    // iOS has no bond list: reading the encrypted Ingest Key makes iOS show its own pairing prompt.
+    isBonded: async id => Platform.OS === 'ios'
+      || (await BleManager.getBondedPeripherals()).some(p => p.id.toUpperCase() === id.toUpperCase()),
+    // iOS negotiates the MTU itself; the largest write without response it allows is the MTU minus 3.
+    requestMtu: (id, mtu) => Platform.OS === 'ios'
+      ? BleManager.getMaximumWriteValueLengthForWithoutResponse(id).then(bytes => bytes + 3)
+      : BleManager.requestMTU(id, mtu),
     createLink: (id, mtu) => bleManagerLink(id, { mtu }),
   }));
   const [enabled, setPreference] = useState(false);
